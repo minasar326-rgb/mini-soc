@@ -9,6 +9,10 @@ Scenario timeline (spread over the last ~2 hours):
   5. Successful breach: 'admin' login from the brute-forcing IP
   6. Post-breach: failed sudo attempts, suspicious sudo command
   7. Off-hours successful login from a new IP
+  8. Scanner touch: connection flood + no-ident probes from 185.156.72.44
+  9. Password spray: one password against 10 accounts from 91.214.124.6
+  10. Persistence: attacker creates a 'backup2' account, adds it to sudo, installs cron
+  11. Privilege escalation: failed su attempts, then admin becomes root via su
 
 `--live` replays the scenario in real time (compressed) so you can watch the
 dashboard react.
@@ -109,6 +113,42 @@ def build_scenario(base: datetime | None = None) -> list[str]:
     t = at(3)
     lines.append(_syslog(t.replace(hour=3, minute=17), "sshd",
         f"Accepted password for mina from {NEW_IP} port 52200 ssh2"))
+
+    # ---- 8. scanner touch, 50 min ago: connection flood + no-ident probes ----
+    SCANNER = "185.156.72.44"
+    for i in range(24):
+        lines.append(_syslog(at(50 - i * 0.05), "sshd",
+            f"Connection from {SCANNER} port {60000 + i}"))
+    for i in range(4):
+        lines.append(_syslog(at(48.9 - i * 0.05), "sshd",
+            f"Did not receive identification string from {SCANNER} port {60100 + i}"))
+
+    # ---- 9. password spray from 91.214.124.6, 30 min ago: 1 password x 10 users ----
+    SPRAYER = "91.214.124.6"
+    for i, user in enumerate(["mina", "admin", "root", "test", "ubuntu", "oracle",
+                              "postgres", "git", "backup", "www-data"]):
+        lines.append(_syslog(at(30 - i * 0.2), "sshd",
+            f"Failed password for {user} from {SPRAYER} port {47000 + i} ssh2"))
+    lines.append(_syslog(at(28), "sshd",
+        f"error: maximum authentication attempts exceeded for root from {SPRAYER} port 47100 ssh2 [preauth]"))
+
+    # ---- 10. persistence after the breach, 6 min ago ----
+    lines.append(_syslog(at(6), "useradd",
+        "new user: name=backup2, UID=1002, GID=1002, home=/home/backup2, shell=/bin/bash"))
+    lines.append(_syslog(at(5.8), "usermod",
+        "add 'backup2' to group 'sudo'"))
+    lines.append(_syslog(at(5.6), "crontab",
+        "(root) REPLACE (root)"))
+    lines.append(_syslog(at(5.4), "passwd",
+        "password for 'backup2' changed by 'root'"))
+
+    # ---- 11. privilege escalation: su attempts then success, 4 min ago ----
+    for i in range(3):
+        lines.append(_syslog(at(4 - i * 0.1), "su",
+            "pam_unix(su:auth): authentication failure; logname=admin uid=1001 "
+            "euid=0 tty=pts/2 ruser=admin rhost= user=root"))
+    lines.append(_syslog(at(3.6), "su",
+        "Successful su for root by admin"))
 
     # chronological order (the off-hours event is artificially dated)
     return lines

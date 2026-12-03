@@ -45,6 +45,27 @@ Running with no arguments starts this app mode; all CLI commands (`monitor`, `st
 | `unusual_hours` | 🟡 متوسط | دخول ناجح بين 12 و 5 الفجر |
 | `first_seen_ip` | 🔵 منخفض | أول دخول ناجح من عنوان IP جديد لم يسبق رؤيته |
 
+### قواعد التحليل العميق (v1.2.0)
+
+| القاعدة | الخطورة | الوصف |
+|---|---|---|
+| `password_spray` | 🟠 عالٍ | عنوان واحد يجرّب حسابات كتير بمحاولة أو اتنين لكل حساب (رش كلمات مرور للالتفاف على القفل) |
+| `connection_flood` | 🟡 متوسط | 20+ اتصال SSH خام من نفس العنوان في 10 دقائق (فحص/استطلاع) |
+| `scanner_probe` | 🟡 متوسط | بانرات ماسحات آلي (masscan/zgrab/nmap) أو اتصال من غير تعريف |
+| `max_auth_attempts` | 🟠 عالٍ | استنزاف كل محاولات التوثيق المتاحة في الجلسة |
+| `suspicious_sudo` | 🔴/🟠 | أوامر sudo خطيرة: reverse shell، تحميل وتنفيذ سكربت، قراءة بيانات اعتماد، إخفاء أدلة، persistence، شل root |
+| `account_created` | 🟡 متوسط | إنشاء حساب جديد (نقطة persistence محتملة) |
+| `account_modified_privgroup` | 🔴 حرج | إضافة حساب لمجموعة sudo/wheel/admin |
+| `account_deleted` | 🟡 متوسط | حذف حساب (محو آثار محتمل) |
+| `password_changed_other` | 🟠 عالٍ | تغيير كلمة مرور حساب آخر (الاستيلاء على حساب) |
+| `su_brute` | 🟠 عالٍ | 3+ محاولات su فاشلة خلال 5 دقائق |
+| `su_to_root` | 🟡 متوسط | نجاح su لحساب root |
+| `cron_modified` | 🟡 متوسط | تعديل جدولة cron (آلية persistence كلاسيكية) |
+| `concurrent_account_use` | 🟠 عالٍ | نفس الحساب يدخل من عنوانين مختلفين خلال نصف ساعة |
+| `beacon_like_logins` | 🟡 متوسط | دخول ناجح متكرر بفواصل شبه منتظمة (سلوك beacon) |
+
+كل تنبيه حامل **تصنيف MITRE ATT&CK** (مثل T1110.001، T1078، T1098)، واللوحة والتقرير بيربطوا التنبيهات في **حوادث (Incidents)** مجمعة لكل IP مهاجم: الحكم (مسار اختراق مؤكد / هجوم كلمات مرور نشط / استطلاع / سوء استخدام صلاحيات)، التقنيات المستخدمة، خط زمني مدمج للأحداث، وخطوات الاستجابة المقترحة بالعربي والإنجليزي.
+
 كل تنبيه بيتخزن في قاعدة بيانات SQLite محلية، وبيظهر فورًا في اللوحة، وبيتطبع في الترمينال بألوان حسب الخطورة.
 
 ### التشغيل (دقيقة واحدة)
@@ -172,8 +193,8 @@ mini-soc/
 
 ```bash
 python3 tests/test_minisoc.py
-# 11 اختبار: تغطية المحلل + التحقق إن السيناريو التجريبي يطلق كل القواعد
-# وإن المحاولات الفاشلة المتفرقة ما تعملش إنذارات كاذبة.
+# 21 اختبار: تغطية المحلل (الأنواع الجديدة من الأحداث) + إن السيناريو التجريبي يطلق كل القواعد
+# وإن المحاولات الفاشلة المتفرقة والأوامر العادية ما تعملش إنذارات كاذبة.
 ```
 
 ### الترقية الاحترافية: Wazuh
@@ -203,6 +224,27 @@ A lightweight, **zero-dependency** Security Operations Center for Linux. It watc
 | `sudo_brute` | Medium | Repeated failed sudo (privilege-escalation attempts) |
 | `unusual_hours` | Medium | Successful logins between 00:00 and 05:00 |
 | `first_seen_ip` | Low | First-ever successful login from a new IP |
+
+### Deep-analysis rules (v1.2.0)
+
+| Rule | Severity | What it catches |
+|---|---|---|
+| `password_spray` | High | One IP trying many accounts, 1-2 attempts each (lockout-dodging) |
+| `connection_flood` | Medium | 20+ raw SSH connections from one IP in 10 minutes (recon) |
+| `scanner_probe` | Medium | Automated scanner banners (masscan/zgrab/nmap) or banner-less connections |
+| `max_auth_attempts` | High | Session exhausting all authentication attempts |
+| `suspicious_sudo` | Critical/High | Dangerous sudo: reverse shells, download-and-execute, credential reads, evidence hiding, persistence, root shells |
+| `account_created` | Medium | New account creation (possible persistence) |
+| `account_modified_privgroup` | Critical | Account added to sudo/wheel/admin |
+| `account_deleted` | Medium | Account deletion (possible cover-up) |
+| `password_changed_other` | High | Another account's password changed (account takeover) |
+| `su_brute` | High | 3+ failed su attempts within 5 minutes |
+| `su_to_root` | Medium | Successful su to root |
+| `cron_modified` | Medium | Crontab changes (classic persistence) |
+| `concurrent_account_use` | High | Same account logged in from two IPs within 30 minutes |
+| `beacon_like_logins` | Medium | Regularly-spaced successful logins (beacon behavior) |
+
+Every alert carries a **MITRE ATT&CK technique** (e.g. T1110.001, T1078, T1098), and the dashboard and HTML report correlate alerts into **Incidents** per attacking IP: a verdict (confirmed breach path / active password attack / reconnaissance / privilege abuse), the techniques used, a merged event timeline, and suggested response actions in Arabic and English.
 
 ### Quickstart
 

@@ -90,6 +90,15 @@ tr:last-child td{border-bottom:none}
 .bar-fill{height:100%;border-radius:6px;background:linear-gradient(90deg,#2563eb,#60a5fa)}
 .bar-row .cnt{width:36px;text-align:end;font-weight:700}
 footer{color:var(--muted);text-align:center;font-size:12px;padding:20px}
+.mitre{display:inline-block;background:#eef2ff;color:#4338ca;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:99px;margin-top:4px}
+.incident{border:1px solid var(--line);border-inline-start:4px solid var(--accent);border-radius:10px;padding:12px 14px;margin-bottom:12px;background:#fbfcfe}
+.incident .head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:13px}
+.incident .verdict{font-weight:700}
+.incident .meta{color:var(--muted);font-size:12px;margin-bottom:6px}
+.incident ol{margin:4px 0 6px;padding-inline-start:20px;font-size:12.5px;line-height:1.7}
+.incident details summary{cursor:pointer;color:var(--accent);font-size:12.5px;font-weight:600;margin-top:4px}
+.incident details table{margin-top:8px;font-size:12px}
+.tl-alert td{background:#fff5f5}
 </style>
 </head>
 <body>
@@ -142,6 +151,11 @@ footer{color:var(--muted);text-align:center;font-size:12px;padding:20px}
     </div>
   </div>
 
+  <div class="card" id="incidentsCard" style="display:none;margin-bottom:18px">
+    <h2 data-i18n="incidents">الحوادث المجمّعة (لكل مهاجم)</h2>
+    <div id="incidentsList"></div>
+  </div>
+
   <div class="card">
     <h2 data-i18n="feed">سجل الأحداث</h2>
     <div class="filters" id="filters"></div>
@@ -161,8 +175,12 @@ const I18N = {
     feed:'سجل الأحداث', noEvents:'لا توجد أحداث بعد.', ack:'تمت المراجعة', acked:'تمت مراجعته',
     footer:'Mini SOC — راقب بيئتك الخاصة فقط، أو بيئة لديك إذن صريح بمراقبتها.',
     sev:{critical:'حرج',high:'عالٍ',medium:'متوسط',low:'منخفض'},
-    types:{login_failed:'دخول فاشل',login_success:'دخول ناجح',invalid_user:'مستخدم غير موجود',sudo_command:'أمر sudo',sudo_failed:'sudo فاشل'},
+    types:{login_failed:'دخول فاشل',login_success:'دخول ناجح',invalid_user:'مستخدم غير موجود',sudo_command:'أمر sudo',sudo_failed:'sudo فاشل',
+      ssh_connection:'اتصال SSH',max_auth_exceeded:'تجاوز محاولات الدخول',scanner_probe:'جس فحص',account_created:'حساب جديد',
+      account_modified:'تعديل حساب',account_deleted:'حذف حساب',password_changed:'تغيير كلمة مرور',su_success:'su ناجح',su_failed:'su فاشل',cron_modified:'تعديل cron'},
     all:'الكل', demoBtn:'تشغيل هجوم تجريبي', clearBtn:'مسح البيانات',
+    incidents:'الحوادث المجمّعة (لكل مهاجم)', noIncidents:'لا حوادث بعد.', actions:'الإجراءات المقترحة', tlShow:'الخط الزمني للحادث',
+    failedL:'دخول فاشل', succL:'دخول ناجح', targetedL:'الحسابات المستهدفة', firstLast:'أول ظهور / آخر ظهور',
     monOn:'جارٍ مراقبة الملف: ', monOff:'مفيش ملف سجلات متاح على الجهاز ده — اضغط «تشغيل هجوم تجريبي» عشان تشوف النظام وهو بيكتشف هجوم (بيانات تجريبية 100%).', demoDone:'تم! اتحمّل هجوم تجريبي.', confirmClear:'مسح كل البيانات؟',
   },
   en: {
@@ -174,8 +192,12 @@ const I18N = {
     feed:'Event log', noEvents:'No events yet.', ack:'Acknowledge', acked:'Acknowledged',
     footer:'Mini SOC — monitor only your own environment or one you have explicit permission to monitor.',
     sev:{critical:'Critical',high:'High',medium:'Medium',low:'Low'},
-    types:{login_failed:'Failed login',login_success:'Successful login',invalid_user:'Invalid user',sudo_command:'sudo command',sudo_failed:'Failed sudo'},
+    types:{login_failed:'Failed login',login_success:'Successful login',invalid_user:'Invalid user',sudo_command:'sudo command',sudo_failed:'Failed sudo',
+      ssh_connection:'SSH connection',max_auth_exceeded:'Max auth attempts',scanner_probe:'Scanner probe',account_created:'Account created',
+      account_modified:'Account modified',account_deleted:'Account deleted',password_changed:'Password changed',su_success:'su success',su_failed:'su failed',cron_modified:'Cron modified'},
     all:'All', demoBtn:'Run demo attack', clearBtn:'Clear data',
+    incidents:'Correlated incidents (per attacker)', noIncidents:'No incidents yet.', actions:'Recommended actions', tlShow:'Incident timeline',
+    failedL:'failed', succL:'successful', targetedL:'Targeted accounts', firstLast:'First seen / last seen',
     monOn:'Monitoring log file: ', monOff:'No readable auth log on this machine - press "Run demo attack" to watch the system detect an attack (100% synthetic data).', demoDone:'Done! Demo attack loaded.', confirmClear:'Clear all data?',
   }
 };
@@ -286,6 +308,14 @@ function barList(elId, rows, nameKey){
     </div>`).join('');
 }
 
+function mitreChip(a){
+  try{
+    const ev = typeof a.evidence === 'string' ? JSON.parse(a.evidence||'{}') : (a.evidence||{});
+    if (ev.mitre) return `<span class="mitre" title="MITRE ATT&CK">⚑ ${esc(ev.mitre)}</span>`;
+  }catch(e){}
+  return '';
+}
+
 function renderAlerts(alerts){
   const body = document.getElementById('alertsBody');
   document.getElementById('alertsEmpty').style.display = alerts.length ? 'none' : 'block';
@@ -296,9 +326,38 @@ function renderAlerts(alerts){
         <div class="alert-title">${esc(lang==='ar'?a.title_ar:a.title_en)}</div>
         <div class="alert-desc">${esc(lang==='ar'?a.description_ar:a.description_en)}</div>
         <div class="alert-desc mono">${esc(a.ts)}${a.ip?' · '+esc(a.ip):''}${a.user?' · '+esc(a.user):''}</div>
+        ${mitreChip(a)}
       </td>
       <td>${a.acknowledged ? `<span class="alert-desc">${T().acked}</span>` : `<button class="ack-btn" onclick="ack(${a.id})">${T().ack}</button>`}</td>
     </tr>`).join('');
+}
+
+function renderIncidents(list){
+  const card = document.getElementById('incidentsCard');
+  const el = document.getElementById('incidentsList');
+  if(!list || !list.length){ card.style.display='none'; return; }
+  card.style.display='';
+  const sevColor = {critical:'var(--critical)',high:'var(--high)',medium:'var(--medium)',low:'var(--low)'};
+  el.innerHTML = list.map(inc=>{
+    const tech = (inc.techniques||[]).map(t=>`<span class="mitre">⚑ ${esc(t)}</span>`).join(' ');
+    const acts = (inc.actions||[]).map(a=>`<li>${esc(lang==='ar'?a.ar:a.en)}</li>`).join('');
+    const tl = (inc.timeline||[]).map(t=>`<tr class="${t.kind==='alert'?'tl-alert':''}">
+      <td class="mono">${esc(t.ts)}</td>
+      <td>${t.kind==='alert'?'⚠ <b>'+esc(t.type)+'</b>':esc(t.type)}</td>
+      <td class="mono">${esc(t.user||'—')}</td>
+      <td class="mono" style="color:var(--muted);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((t.text||'').slice(0,120))}</td></tr>`).join('');
+    return `<div class="incident" style="border-inline-start-color:${sevColor[inc.severity]||'var(--accent)'}">
+      <div class="head"><span class="badge ${inc.severity}">${T().sev[inc.severity]||inc.severity}</span>
+        <b class="mono">${esc(inc.ip)}</b>
+        <span class="verdict">${esc(lang==='ar'?inc.verdict_ar:inc.verdict_en)}</span>${tech}</div>
+      <div class="meta">${inc.alert_count} ${T().alerts} · ${inc.failed_logins} ${T().failedL} · ${inc.successful_logins} ${T().succL}
+        · ${T().targetedL}: <b class="mono">${esc((inc.targeted_users||[]).slice(0,10).join(', ')||'—')}</b><br>
+        ${T().firstLast}: ${esc(inc.first_seen)} / ${esc(inc.last_seen)}</div>
+      ${acts?'<b style="font-size:12.5px">'+T().actions+':</b><ol>'+acts+'</ol>':''}
+      <details><summary>${T().tlShow} (${(inc.timeline||[]).length})</summary>
+        <table><tbody>${tl}</tbody></table></details>
+    </div>`;
+  }).join('');
 }
 
 async function ack(id){
@@ -329,8 +388,8 @@ function renderFilters(events){
 }
 
 async function refresh(){
-  const [stats, alerts, events, timeline] = await Promise.all([
-    api('stats'), api('alerts'), api('events'), api('timeline')
+  const [stats, alerts, events, timeline, incidents] = await Promise.all([
+    api('stats'), api('alerts'), api('events'), api('timeline'), api('incidents')
   ]);
   document.getElementById('stEvents').textContent = stats.total_events;
   document.getElementById('stAlerts').textContent = stats.total_alerts;
@@ -341,6 +400,7 @@ async function refresh(){
   barList('attackers', stats.top_attackers, 'ip');
   barList('users', stats.top_users, 'user');
   renderAlerts(alerts);
+  renderIncidents(incidents);
   renderFilters(events);
   renderEvents(events);
 }
@@ -390,6 +450,9 @@ def make_handler(store: Store, actions=None, mode=None):
                 return self._send_json(store.recent_events(min(limit, 1000)))
             if path == "/api/timeline":
                 return self._send_json(store.timeline())
+            if path == "/api/incidents":
+                from .incidents import build_incidents
+                return self._send_json(build_incidents(store))
             if path == "/api/mode":
                 return self._send_json(mode or {"app": False})
             self.send_error(404)

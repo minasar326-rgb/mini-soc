@@ -119,6 +119,54 @@ class Store:
         ).fetchone()
         return row is not None
 
+    def user_fail_counts_since(self, ip: str, since: datetime) -> dict:
+        """{user: failed attempts} for one source IP - password-spray analysis."""
+        rows = self._conn.execute(
+            "SELECT user, COUNT(*) c FROM events"
+            " WHERE event_type IN ('login_failed','invalid_user') AND ip=? AND ts>=?"
+            " AND user IS NOT NULL GROUP BY user",
+            (ip, since.strftime("%Y-%m-%d %H:%M:%S")),
+        ).fetchall()
+        return {r["user"]: r["c"] for r in rows}
+
+    def distinct_ips_for_user_success_since(self, user: str, since: datetime) -> set:
+        rows = self._conn.execute(
+            "SELECT DISTINCT ip FROM events WHERE event_type='login_success'"
+            " AND user=? AND ts>=? AND ip IS NOT NULL",
+            (user, since.strftime("%Y-%m-%d %H:%M:%S")),
+        ).fetchall()
+        return {r["ip"] for r in rows}
+
+    def success_times(self, user: str, ip: str, limit: int = 10) -> list:
+        """Most recent successful login timestamps for user+ip, newest first."""
+        rows = self._conn.execute(
+            "SELECT ts FROM events WHERE event_type='login_success' AND user=? AND ip=?"
+            " ORDER BY id DESC LIMIT ?",
+            (user, ip, limit),
+        ).fetchall()
+        out = []
+        for r in rows:
+            try:
+                out.append(datetime.strptime(r["ts"], "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                pass
+        return out
+
+    def events_for_ip(self, ip: str, limit: int = 400) -> list[dict]:
+        """Oldest-first event history for one IP (incident timelines)."""
+        rows = self._conn.execute(
+            "SELECT * FROM (SELECT * FROM events WHERE ip=? ORDER BY id DESC LIMIT ?)"
+            " ORDER BY id ASC",
+            (ip, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def alerts_for_ip(self, ip: str, limit: int = 200) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT * FROM alerts WHERE ip=? ORDER BY id ASC LIMIT ?", (ip, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     # ---------------- alerts ----------------
 
     def add_alert(self, alert: dict) -> int:

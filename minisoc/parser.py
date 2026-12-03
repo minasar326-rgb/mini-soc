@@ -45,6 +45,31 @@ SUDO_AUTH_FAILURE = re.compile(
     r"sudo(?:\[\d+\])?:\s+(?P<user>\S+)\s+:.*?(?P<n>\d+) incorrect password attempt"
 )
 
+# --- account lifecycle (persistence indicators) ---
+USERADD_NEW = re.compile(r"useradd\[\d+\]: new user: name=(?P<user>[^,\s]+)")
+USERDEL = re.compile(r"userdel\[\d+\]: delete user '(?P<user>[^']+)'")
+USERMOD_GROUP = re.compile(
+    r"usermod\[\d+\]:.*add '(?P<user>[^']+)' to group '(?P<group>[^']+)'")
+PASSWD_CHANGE = re.compile(
+    r"passwd\[\d+\]: password for '(?P<user>[^']+)' changed by '(?P<by>[^']+)'")
+
+# --- su (privilege escalation) ---
+SU_SUCCESS = re.compile(r"su\[\d+\]: Successful su for (?P<user>\S+) by (?P<by>\S+)")
+SU_FAILED = re.compile(
+    r"su\[\d+\]: pam_unix\(su:auth\): authentication failure;.*?user=(?P<user>\S+)")
+
+# --- sshd connection-level (scan / spray precursors) ---
+SSHD_CONNECTION = re.compile(
+    r"sshd\[\d+\]: Connection from (?P<ip>[\d.:a-fA-F]+) port (?P<port>\d+)")
+SSHD_MAX_AUTH = re.compile(
+    r"maximum authentication attempts exceeded for .* from (?P<ip>[\d.:a-fA-F]+)")
+SSHD_NO_IDENT = re.compile(
+    r"Did not receive identification string from (?P<ip>[\d.:a-fA-F]+)")
+
+# --- cron (persistence) ---
+CRON_REPLACE = re.compile(
+    r"crontab\[\d+\]: \((?P<user>\S+)\) REPLACE \((?P<foruser>\S+)\)")
+
 
 def _parse_timestamp(line: str) -> datetime | None:
     m = ISO_TS.match(line)
@@ -134,6 +159,126 @@ def parse_line(line: str) -> dict | None:
             "ip": None,
             "raw": line,
             "details": {"command": m.group("cmd").strip()},
+        }
+
+    m = SU_FAILED.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "su",
+            "event_type": "su_failed",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {},
+        }
+
+    m = SU_SUCCESS.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "su",
+            "event_type": "su_success",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {"by": m.group("by")},
+        }
+
+    m = USERMOD_GROUP.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "usermod",
+            "event_type": "account_modified",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {"group": m.group("group")},
+        }
+
+    m = USERADD_NEW.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "useradd",
+            "event_type": "account_created",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {},
+        }
+
+    m = USERDEL.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "userdel",
+            "event_type": "account_deleted",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {},
+        }
+
+    m = PASSWD_CHANGE.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "passwd",
+            "event_type": "password_changed",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {"by": m.group("by")},
+        }
+
+    m = CRON_REPLACE.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "crontab",
+            "event_type": "cron_modified",
+            "user": m.group("user"),
+            "ip": None,
+            "raw": line,
+            "details": {"for_user": m.group("foruser")},
+        }
+
+    m = SSHD_MAX_AUTH.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "sshd",
+            "event_type": "max_auth_exceeded",
+            "user": None,
+            "ip": m.group("ip"),
+            "raw": line,
+            "details": {},
+        }
+
+    m = SSHD_NO_IDENT.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "sshd",
+            "event_type": "scanner_probe",
+            "user": None,
+            "ip": m.group("ip"),
+            "raw": line,
+            "details": {},
+        }
+
+    m = SSHD_CONNECTION.search(line)
+    if m:
+        return {
+            "timestamp": ts,
+            "source": "sshd",
+            "event_type": "ssh_connection",
+            "user": None,
+            "ip": m.group("ip"),
+            "raw": line,
+            "details": {"port": int(m.group("port"))},
         }
 
     m = PAM_AUTH_FAILURE.search(line)
