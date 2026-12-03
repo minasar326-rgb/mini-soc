@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.db
+config.json
+minisoc-report.html
+.vault/

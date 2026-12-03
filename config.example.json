@@ -1,0 +1,14 @@
+{
+  "webhook_url": "",
+  "auto_block": false,
+  "block_command": "iptables -A INPUT -s {ip} -j DROP",
+  "email": {
+    "enabled": false,
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 587,
+    "username": "you@gmail.com",
+    "password": "app-password-here",
+    "from": "you@gmail.com",
+    "to": "you@gmail.com"
+  }
+}

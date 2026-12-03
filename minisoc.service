@@ -1,0 +1,15 @@
+[Unit]
+Description=Mini SOC - lightweight security monitoring
+After=network.target
+
+[Service]
+Type=simple
+# Run from the folder where you cloned the repo:
+WorkingDirectory=/opt/mini-soc
+# Reads /var/log/auth.log, so it needs permission (root or the adm group):
+ExecStart=/usr/bin/python3 /opt/mini-soc/soc.py start --import-history --port 8000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
