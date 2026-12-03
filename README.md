@@ -6,6 +6,27 @@
 
 ---
 
+## 🖱️ التحميل والتشغيل بدبل كليك (أسهل طريقة)
+
+1. نزّل النسخة المناسبة من صفحة [Releases](https://github.com/minasar326-rgb/mini-soc/releases):
+   - **كالي / لينكس**: الملف `minisoc-linux`
+   - **ويندوز**: الملف `minisoc-windows.exe`
+2. شغّله:
+   - ويندوز: دبل كليك على `minisoc-windows.exe`
+   - لينكس/كالي: `chmod +x minisoc-linux` مرة واحدة، وبعدين `./minisoc-linux`
+3. هيتفتحلك المتصفح على لوحة المراقبة تلقائيًا (والمراقبة الحية بتبدأ لوحدها لو فيه سجل دخول على الجهاز زي `/var/log/auth.log`، وعلى كالي ممكن تحتاج `sudo`).
+4. عايز تشوف النظام وهو بيكتشف هجوم من غير ما حد يهاجمك؟ دوس زرار **تشغيل هجوم تجريبي** فوق (بيانات وهمية 100%)، و**مسح البيانات** يرجّعها فاضية.
+
+## 🖱️ Download and double-click (easiest)
+
+1. Download from [Releases](https://github.com/minasar326-rgb/mini-soc/releases): `minisoc-linux` (Kali/Linux) or `minisoc-windows.exe` (Windows).
+2. Windows: double-click. Linux: `chmod +x minisoc-linux` once, then `./minisoc-linux`.
+3. Your browser opens the live dashboard. Real monitoring starts automatically when a readable auth log exists (e.g. `/var/log/auth.log`; on Kali you may need `sudo`).
+4. Press **Run demo attack** to watch a fully synthetic attack get detected; **Clear data** empties the database.
+Running with no arguments starts this app mode; all CLI commands (`monitor`, `start`, `demo`, ...) still work.
+
+---
+
 ## 🇸🇦 العربية
 
 ### الفكرة

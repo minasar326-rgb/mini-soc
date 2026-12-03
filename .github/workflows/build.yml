@@ -1,0 +1,73 @@
+name: build-and-release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python3 -m py_compile soc.py
+
+  build-linux:
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyinstaller
+      - run: pyinstaller --onefile --name minisoc soc.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minisoc-linux
+          path: dist/minisoc
+
+  build-windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pyinstaller
+      - run: pyinstaller --onefile --name minisoc soc.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minisoc-windows
+          path: dist/minisoc.exe
+
+  release:
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package artifacts
+        run: |
+          mkdir -p dist
+          cp artifacts/minisoc-linux/minisoc dist/minisoc-linux
+          cp artifacts/minisoc-windows/minisoc.exe dist/minisoc-windows.exe
+          chmod +x dist/minisoc-linux
+          ls -la dist/
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.1.0 -y --cleanup-tag -R ${{ github.repository }} 2>/dev/null || true
+          gh release create v1.1.0 dist/minisoc-linux dist/minisoc-windows.exe -R ${{ github.repository }} \
+            --title "Mini SOC v1.1.0" \
+            --notes "Mini SOC as a double-click app (authorized use only). Download minisoc-windows.exe for Windows (double-click) or minisoc-linux for Kali/Linux (chmod +x, then run). A page opens in your browser. See README."

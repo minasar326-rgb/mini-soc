@@ -101,8 +101,11 @@ footer{color:var(--muted);text-align:center;font-size:12px;padding:20px}
   </div>
   <div class="spacer"></div>
   <span class="live-dot" data-i18n="live">مباشر</span>
+  <button class="lang-btn" id="demoBtn" style="display:none;background:var(--accent);color:#fff;border-color:var(--accent)" data-i18n="demoBtn">تشغيل هجوم تجريبي</button>
+  <button class="lang-btn" id="clearBtn" style="display:none" data-i18n="clearBtn">مسح البيانات</button>
   <button class="lang-btn" id="langBtn">English</button>
 </header>
+<div id="modeBar" style="display:none;background:var(--accent-soft);color:var(--ink);padding:10px 28px;font-size:14px;border-bottom:1px solid var(--line)"></div>
 
 <div class="wrap">
   <div class="cards">
@@ -159,7 +162,8 @@ const I18N = {
     footer:'Mini SOC — راقب بيئتك الخاصة فقط، أو بيئة لديك إذن صريح بمراقبتها.',
     sev:{critical:'حرج',high:'عالٍ',medium:'متوسط',low:'منخفض'},
     types:{login_failed:'دخول فاشل',login_success:'دخول ناجح',invalid_user:'مستخدم غير موجود',sudo_command:'أمر sudo',sudo_failed:'sudo فاشل'},
-    all:'الكل'
+    all:'الكل', demoBtn:'تشغيل هجوم تجريبي', clearBtn:'مسح البيانات',
+    monOn:'جارٍ مراقبة الملف: ', monOff:'مفيش ملف سجلات متاح على الجهاز ده — اضغط «تشغيل هجوم تجريبي» عشان تشوف النظام وهو بيكتشف هجوم (بيانات تجريبية 100%).', demoDone:'تم! اتحمّل هجوم تجريبي.', confirmClear:'مسح كل البيانات؟',
   },
   en: {
     title:'Mini Security Operations Center', subtitle:'Real-time login monitoring and attack detection',
@@ -171,7 +175,8 @@ const I18N = {
     footer:'Mini SOC — monitor only your own environment or one you have explicit permission to monitor.',
     sev:{critical:'Critical',high:'High',medium:'Medium',low:'Low'},
     types:{login_failed:'Failed login',login_success:'Successful login',invalid_user:'Invalid user',sudo_command:'sudo command',sudo_failed:'Failed sudo'},
-    all:'All'
+    all:'All', demoBtn:'Run demo attack', clearBtn:'Clear data',
+    monOn:'Monitoring log file: ', monOff:'No readable auth log on this machine - press "Run demo attack" to watch the system detect an attack (100% synthetic data).', demoDone:'Done! Demo attack loaded.', confirmClear:'Clear all data?',
   }
 };
 let lang = new URLSearchParams(location.search).get('lang') || localStorage.getItem('minisoc-lang') || 'ar';
@@ -190,7 +195,26 @@ function applyLang(){
 document.getElementById('langBtn').onclick = ()=>{
   lang = lang === 'ar' ? 'en' : 'ar';
   localStorage.setItem('minisoc-lang', lang);
-  applyLang(); refresh();
+  applyLang(); refresh(); showMode();
+};
+
+let modeInfo = null;
+function showMode(){
+  if(!modeInfo || !modeInfo.app) return;
+  document.getElementById('demoBtn').style.display = '';
+  document.getElementById('clearBtn').style.display = '';
+  const bar = document.getElementById('modeBar');
+  bar.style.display = '';
+  bar.textContent = modeInfo.monitoring ? T().monOn + modeInfo.monitoring : T().monOff;
+}
+fetch('/api/mode').then(r=>r.json()).then(m=>{modeInfo=m; showMode();}).catch(()=>{});
+document.getElementById('demoBtn').onclick = async ()=>{
+  const b = document.getElementById('demoBtn'); b.disabled = true;
+  try { await fetch('/api/demo',{method:'POST'}); await refresh(); alert(T().demoDone); } finally { b.disabled = false; }
+};
+document.getElementById('clearBtn').onclick = async ()=>{
+  if(!confirm(T().confirmClear)) return;
+  await fetch('/api/clear',{method:'POST'}); await refresh();
 };
 
 const esc = s => (s==null?'':String(s)).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -330,7 +354,7 @@ setInterval(refresh, 2000);
 """
 
 
-def make_handler(store: Store):
+def make_handler(store: Store, actions=None, mode=None):
     class Handler(BaseHTTPRequestHandler):
         def _send_json(self, obj, status=200):
             body = json.dumps(obj, ensure_ascii=False).encode()
@@ -366,6 +390,8 @@ def make_handler(store: Store):
                 return self._send_json(store.recent_events(min(limit, 1000)))
             if path == "/api/timeline":
                 return self._send_json(store.timeline())
+            if path == "/api/mode":
+                return self._send_json(mode or {"app": False})
             self.send_error(404)
 
         def do_POST(self):
@@ -377,15 +403,20 @@ def make_handler(store: Store):
                 except (KeyError, ValueError):
                     return self._send_json({"ok": False}, 400)
                 return self._send_json({"ok": True})
+            if path in ("/api/demo", "/api/clear") and actions:
+                fn = actions.get(path.rsplit("/", 1)[1])
+                if fn:
+                    n = fn()
+                    return self._send_json({"ok": True, "n": n})
             self.send_error(404)
 
     return Handler
 
 
 def serve(store: Store, host: str = "127.0.0.1", port: int = 8000,
-          open_browser: bool = True):
-    server = ThreadingHTTPServer((host, port), make_handler(store))
-    url = f"http://{host}:{port}"
+          open_browser: bool = True, actions=None, mode=None):
+    server = ThreadingHTTPServer((host, port), make_handler(store, actions, mode))
+    url = f"http://{host}:{server.server_address[1]}"
     print(f"Dashboard: {url}")
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()

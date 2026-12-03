@@ -5,6 +5,7 @@ Usage:
     python3 soc.py demo [--live] [--dashboard]   Replay a realistic attack scenario
     python3 soc.py monitor [--log PATH]          Watch auth logs in real time
     python3 soc.py start [--log PATH]            Monitor + dashboard together
+    python3 soc.py app                           Double-click app mode (default with no arguments)
     python3 soc.py dashboard [--port 8000]       Open the web console only
     python3 soc.py stats                         Console summary of the DB
     python3 soc.py export [--out report.html]    Export a standalone HTML report
@@ -22,6 +23,12 @@ import signal
 import sys
 import threading
 from pathlib import Path
+
+for _s in (sys.stdout, sys.stderr):  # Windows consoles: never crash on Arabic/emoji
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from minisoc import __version__
 from minisoc.alerter import Alerter
@@ -111,6 +118,34 @@ def cmd_start(args):
     store.close()
 
 
+def cmd_app(args):
+    """Double-click mode: monitor (if a log exists) + dashboard + demo button."""
+    log = find_auth_log()
+    store, engine = make_engine(args.db, load_config(), quiet=True)
+    print(BANNER)
+    print("Mini SOC app - monitor only systems you own or are authorised to monitor.")
+    stop = threading.Event()
+    if log:
+        threading.Thread(target=engine.tail, kwargs=dict(
+            path=log, stop_flag=stop.is_set, from_end=True), daemon=True).start()
+        print(f"[*] Monitoring {log}")
+    else:
+        print("[!] No readable auth log - use the demo button in the page.")
+
+    def do_demo():
+        return run_demo(engine, live=False)
+
+    def do_clear():
+        store.clear_all()
+        return 0
+
+    print("(close this window to stop it)")
+    serve(store, port=args.port, actions={"demo": do_demo, "clear": do_clear},
+          mode={"app": True, "monitoring": log})
+    stop.set()
+    store.close()
+
+
 def cmd_dashboard(args):
     store = Store(args.db)
     print(BANNER)
@@ -155,7 +190,11 @@ def main():
     p.add_argument("--version", action="version", version=f"minisoc {__version__}")
     p.add_argument("--db", default=default_db_path(),
                    help="SQLite database path (default: ~/.local/share/minisoc/minisoc.db)")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
+
+    ap = sub.add_parser("app", help="double-click app mode (monitor + dashboard + demo button)")
+    ap.add_argument("--port", type=int, default=0, help="0 = pick a free port")
+    ap.set_defaults(fn=cmd_app)
 
     d = sub.add_parser("demo", help="replay a synthetic attack scenario")
     d.add_argument("--live", action="store_true", help="replay in real time (~60s)")
@@ -189,7 +228,10 @@ def main():
     cl = sub.add_parser("clear", help="wipe the local database")
     cl.set_defaults(fn=cmd_clear)
 
-    args = p.parse_args()
+    argv = sys.argv[1:]
+    if not argv:
+        argv = ["app"]
+    args = p.parse_args(argv)
     args.fn(args)
 
 
